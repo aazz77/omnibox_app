@@ -41,8 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.omnibox.app.core.AppSettings
 import com.omnibox.app.core.IptvStore
 import com.omnibox.app.core.M3uParser
 import com.omnibox.app.models.IptvSource
@@ -52,8 +50,7 @@ import kotlinx.coroutines.launch
 fun IptvScreen() {
     var version by remember { mutableStateOf(0) }
     var editor by remember { mutableStateOf<Int?>(null) }
-    var player by remember { mutableStateOf<Pair<Int, String>?>(null) } // index,-1=builtin
-    val showBuiltin by AppSettings.showBuiltinIptv.collectAsStateWithLifecycle()
+    var player by remember { mutableStateOf<Pair<Int, String>?>(null) }
     val scope = rememberCoroutineScope()
 
     when (val p = player) {
@@ -65,21 +62,10 @@ fun IptvScreen() {
                     Button(onClick = { editor = -1 }) { Icon(Icons.Filled.Add, null); Text("导入") }
                 }
                 val sources = IptvStore.sources
-                if (sources.isEmpty() && !showBuiltin) {
+                if (sources.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("暂无 IPTV 源，点击右上角导入") }
                 } else {
                     LazyVerticalGrid(columns = GridCells.Adaptive(240.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (showBuiltin) {
-                            item {
-                                Card(Modifier.fillMaxWidth().clickable { player = -1 to "央视频（内置）" }) {
-                                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Filled.WifiTethering, null, modifier = Modifier.size(36.dp), tint = Color(0xFF3F51B5))
-                                        Spacer(Modifier.width(8.dp))
-                                        Column { Text("央视频", style = MaterialTheme.typography.titleSmall); Text("内置 · 央视/卫视 64 路", style = MaterialTheme.typography.bodySmall, color = Color.Gray) }
-                                    }
-                                }
-                            }
-                        }
                         itemsIndexed(sources) { i, s ->
                             Card(Modifier.fillMaxWidth().clickable { player = i to s.name }) {
                                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

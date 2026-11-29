@@ -39,11 +39,6 @@ import org.json.JSONObject
 fun SettingsScreen() {
     val scroll = rememberScrollState()
     Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp)) {
-        SectionTitle("IPTV / 直播")
-        val showBuiltin by AppSettings.showBuiltinIptv.collectAsStateWithLifecycle()
-        SwitchRow("显示内置央视频源", showBuiltin) { AppSettings.setShowBuiltinIptv(it) }
-
-        Divider(Modifier.padding(vertical = 16.dp))
         SectionTitle("音乐音质")
         val quality by AppSettings.preferredQuality.collectAsStateWithLifecycle()
         RadioGroup(AppSettings.musicQualityOptions, quality) { AppSettings.setPreferredQuality(it) }

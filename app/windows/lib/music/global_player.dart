@@ -11,7 +11,7 @@ enum PlayMode { list, shuffle, one }
 
 /// 队列条目：歌曲 + 解析后的播放地址（懒加载）
 class QueueTrack {
-  final MusicSong song;
+  MusicSong song;
   String? url;
   String quality;
   QueueTrack(this.song, {this.url, this.quality = AppSettings.defaultMusicQuality});
@@ -108,6 +108,18 @@ class GlobalMusicPlayer {
     }
   }
 
+  /// 解析播放地址；换源成功时用返回的实际歌曲更新队列条目（对齐 lx 的 onToggleSource）
+  Future<String> _resolveUrl(QueueTrack t, int gen) async {
+    final r = await MusicApi.url(t.song, quality: t.quality);
+    if (gen != _generation) return r.url;
+    if (r.songInfo != null && r.songInfo!.uid != t.song.uid) {
+      t.song = r.songInfo!;
+      t.quality = MusicQuality.best(t.song, AppSettings.i.preferredQuality.value);
+      revision.value++;
+    }
+    return r.url;
+  }
+
   /// 用当前 track 重新解析地址并播放（保留 _index，不切歌）
   Future<void> _reloadCurrent() async {
     final t = current;
@@ -117,7 +129,7 @@ class GlobalMusicPlayer {
     t.url = null;
     currentQuality.value = t.quality;
     try {
-      t.url ??= (await MusicApi.url(t.song, quality: t.quality)).url;
+      t.url ??= await _resolveUrl(t, gen);
       if (gen != _generation) return;
       await _player!.open(Media(t.url!));
       if (gen == _generation) {
@@ -161,8 +173,8 @@ class GlobalMusicPlayer {
     final track = _queue[index];
     currentQuality.value = track.quality;
     try {
-      // 懒解析播放地址（优先音源脚本，需先启用音源）
-      track.url ??= (await MusicApi.url(track.song, quality: track.quality)).url;
+      // 懒解析播放地址（优先音源脚本，需先启用音源）；换源成功时自动更新队列歌曲信息
+      track.url ??= await _resolveUrl(track, gen);
       if (gen != _generation) return;
       await _player!.open(Media(track.url!));
       if (gen != _generation) return;

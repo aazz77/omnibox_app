@@ -259,16 +259,24 @@ class MusicApi {
 
   /// 播放链接：需要先导入并启用音源脚本。
   /// quality 缺省时用「设置 → 音乐音质」的偏好，并按歌曲支持 types 智能降级。
+  /// 当前源失败时内核会自动换源（对齐 lx-music-desktop），返回 songInfo 为
+  /// 换源后实际播放的歌曲（与原曲同曲不同平台，hash/songmid 已更新）。
   static Future<MusicUrlResult> url(MusicSong song, {String? quality}) async {
     final q = quality ?? MusicQuality.best(song, AppSettings.i.preferredQuality.value);
-    final r = await Api.i.call('music_url', {'songInfo': song.toInfo(), 'quality': q});
+    final r = await Api.i.call('music_url', {
+      'songInfo': song.toInfo(),
+      'quality': q,
+      'allowToggleSource': AppSettings.i.musicAutoSwitchSource.value,
+    });
     if (r['ok'] != true || (r['url'] ?? '').toString().isEmpty) {
       throw Exception((r['error'] ?? '未找到播放链接，请先导入并启用音源').toString());
     }
+    final si = r['songInfo'];
     return MusicUrlResult(
       url: r['url'].toString(),
       type: (r['type'] ?? q).toString(),
       sourceName: (r['sourceName'] ?? '').toString(),
+      songInfo: si is Map ? MusicSong.fromJson(Map<String, dynamic>.from(si)) : null,
     );
   }
 
@@ -345,7 +353,9 @@ class MusicUrlResult {
   final String url;
   final String type;
   final String sourceName;
-  MusicUrlResult({required this.url, required this.type, required this.sourceName});
+  /// 换源成功时：实际播放的候选歌曲（其他平台同曲），用于更新队列元数据/歌词/封面
+  final MusicSong? songInfo;
+  MusicUrlResult({required this.url, required this.type, required this.sourceName, this.songInfo});
 }
 
 /// LRC 单行

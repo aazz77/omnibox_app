@@ -37,16 +37,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.omnibox.app.core.Api
 import com.omnibox.app.core.IptvStore
 import com.omnibox.app.core.M3uParser
 import com.omnibox.app.models.M3uChannel
-import com.omnibox.app.models.str
 import com.omnibox.app.player.FullscreenVideoDialog
 import com.omnibox.app.player.MediaPlayerController
 import com.omnibox.app.player.VideoView
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 fun IptvPlayerPage(sourceIndex: Int, sourceName: String, onBack: () -> Unit) {
@@ -75,7 +71,7 @@ fun IptvPlayerPage(sourceIndex: Int, sourceName: String, onBack: () -> Unit) {
     LaunchedEffect(sourceIndex) {
         loading = true
         runCatching {
-            val list = if (sourceIndex == -1) loadBuiltinChannels() else IptvStore.loadChannels(sourceIndex)
+            val list = IptvStore.loadChannels(sourceIndex)
             channels = list
             val g = M3uParser.groupBy(list)
             grouped = g
@@ -168,26 +164,4 @@ fun IptvPlayerPage(sourceIndex: Int, sourceName: String, onBack: () -> Unit) {
             onDismiss = { fullscreen = false }
         )
     }
-}
-
-private suspend fun loadBuiltinChannels(): List<M3uChannel> = withContext(Dispatchers.IO) {
-    val portR = Api.call("iptv_yspl_port")
-    if (!portR.optBoolean("ok")) throw Exception(portR.optString("error", "内置服务端口无效"))
-    val port = portR.optInt("port")
-    val chR = Api.call("iptv_yspl_channels")
-    if (!chR.optBoolean("ok")) throw Exception(chR.optString("error", "频道表获取失败"))
-    val arr = chR.optJSONArray("channels") ?: throw Exception("内置央视频频道表为空")
-    val out = (0 until arr.length()).mapNotNull { i ->
-        val j = arr.getJSONObject(i)
-        val slug = j.str("slug")
-        if (slug.isEmpty()) null else M3uChannel(
-            name = j.str("name", slug),
-            url = "http://127.0.0.1:$port/$slug.m3u8",
-            group = j.str("group", "央视频"),
-            logo = j.str("logo"),
-            id = j.str("tvgId")
-        )
-    }
-    if (out.isEmpty()) throw Exception("内置央视频频道表为空")
-    out
 }

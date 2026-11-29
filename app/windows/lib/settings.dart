@@ -198,10 +198,6 @@ class AppSettings {
   static const bool defaultIptvHwdec = true;
   final ValueNotifier<bool> iptvHwdec = ValueNotifier<bool>(defaultIptvHwdec);
 
-  /// 是否在 iptv 页显示内置央视频源（只读、不可编辑删除）。
-  static const bool defaultShowBuiltinIptv = true;
-  final ValueNotifier<bool> showBuiltinIptv = ValueNotifier<bool>(defaultShowBuiltinIptv);
-
   /// 直播（6 平台聚合）播放器内核：'mpv' 或 'vlc'，独立于点播/iptv。
   static const String defaultLivePlayer = 'mpv';
   final ValueNotifier<String> livePlayer = ValueNotifier<String>(defaultLivePlayer);
@@ -240,6 +236,10 @@ class AppSettings {
   ];
   final ValueNotifier<String> preferredQuality = ValueNotifier<String>(defaultMusicQuality);
 
+  /// 播放失败自动换源（对齐 lx-music-desktop）：当前音源取链失败时，
+  /// 内核调 findMusic 搜其他平台同曲逐源尝试。默认开启。
+  final ValueNotifier<bool> musicAutoSwitchSource = ValueNotifier<bool>(true);
+
   /// 弹幕设置（点播 + 直播共用同一个配置与设置项，弹幕层监听此值）
   final ValueNotifier<DanmuConfig> danmu = ValueNotifier<DanmuConfig>(DanmuConfig.defaults);
 
@@ -270,6 +270,7 @@ class AppSettings {
         if (pq != null && musicQualityOptions.any((o) => o.value == pq)) {
           preferredQuality.value = pq;
         }
+        musicAutoSwitchSource.value = (m['musicAutoSwitchSource'] as bool?) ?? true;
         final d = m['danmu'];
         if (d is Map) {
           final merged = Map<dynamic, dynamic>.from(d);
@@ -300,7 +301,6 @@ class AppSettings {
 
         // 直播 / iptv 设置
         iptvHwdec.value = (m['iptvHwdec'] as bool?) ?? true;
-        showBuiltinIptv.value = (m['showBuiltinIptv'] as bool?) ?? defaultShowBuiltinIptv;
         final lp = m['livePlayer']?.toString();
         if (lp != null && (lp == 'mpv' || lp == 'vlc')) livePlayer.value = lp;
         final lh = m['liveHwdec']?.toString();
@@ -341,13 +341,13 @@ class AppSettings {
     _save();
   }
 
-  void setIptvHwdec(bool value) {
-    iptvHwdec.value = value;
+  void setMusicAutoSwitchSource(bool value) {
+    musicAutoSwitchSource.value = value;
     _save();
   }
 
-  void setShowBuiltinIptv(bool value) {
-    showBuiltinIptv.value = value;
+  void setIptvHwdec(bool value) {
+    iptvHwdec.value = value;
     _save();
   }
 
@@ -380,9 +380,9 @@ class AppSettings {
         'vodPlayer': vodPlayer.value,
         'vlcHwdec': vlcHwdec.value,
         'preferredQuality': preferredQuality.value,
+        'musicAutoSwitchSource': musicAutoSwitchSource.value,
         'danmu': danmu.value.toJson(),
         'iptvHwdec': iptvHwdec.value,
-        'showBuiltinIptv': showBuiltinIptv.value,
         'livePlayer': livePlayer.value,
         'liveHwdec': liveHwdec.value,
         'liveQuality': liveQuality.value,

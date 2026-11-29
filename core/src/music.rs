@@ -92,34 +92,95 @@ pub async fn hot_search(p: &Value) -> Value {
     }
 }
 
-/// 播放链接：优先用户音源 musicUrl，失败回退内置 SDK
+/// 播放链接：优先用户音源 musicUrl，失败回退内置 SDK，
+/// 再失败则自动换源（对齐 lx-music-desktop handleGetOnlineMusicUrl：findMusic
+/// 搜其他平台同曲 → 按相似度逐源尝试）。
 pub async fn music_url(p: &Value) -> Value {
     let song = p.get("songInfo").cloned().unwrap_or(json!({}));
     let quality = qs(p, "quality", "128k");
     let source = qs(&song, "source", "");
     if source.is_empty() { return json!({"ok": false, "error": "Invalid songInfo"}); }
+    let allow_toggle = p.get("allowToggleSource").and_then(Value::as_bool).unwrap_or(true);
 
     // 1) 用户音源（若加载了脚本且该源支持此平台）
     let st = match store() { Ok(s) => s, Err(_) => return sdk_url(&song, &quality).await };
-    if let Some((_item, _script)) = st.enabled_script_for(&source) {
-        let call = json!({
-            "source": source,
-            "action": "musicUrl",
-            "info": {"musicInfo": song.clone(), "type": quality.clone()},
-        });
-        if let Ok(res) = engine().unwrap().user(call).await {
-            let d = &res["data"];
-            let url = d["url"].as_str().or_else(|| res["url"].as_str()).unwrap_or("");
-            if url.starts_with("http") {
-                return json!({
-                    "ok": true, "url": url,
-                    "type": d["type"].as_str().unwrap_or(&quality),
-                    "sourceName": "自定义音源",
-                });
-            }
+    if st.enabled_script_for(&source).is_some() {
+        if let Some(r) = user_url(&source, &song, &quality).await {
+            return r;
         }
     }
-    sdk_url(&song, &quality).await
+    // 2) 内置 SDK 兜底
+    let sdk_res = sdk_url(&song, &quality).await;
+    if sdk_res["ok"] == json!(true) { return sdk_res; }
+
+    // 3) 自动换源：跳过已试过的源，逐候选尝试用户音源
+    if !allow_toggle { return sdk_res; }
+    if let Some(r) = toggle_source(&song, &quality, &source, &sdk_res).await { return r; }
+    sdk_res
+}
+
+/// 用户音源 musicUrl 调用（成功返回含 url 的 JSON）
+async fn user_url(source: &str, song: &Value, quality: &str) -> Option<Value> {
+    let call = json!({
+        "source": source,
+        "action": "musicUrl",
+        "info": {"musicInfo": song.clone(), "type": quality.clone()},
+    });
+    let res = engine().ok()?.user(call).await.ok()?;
+    let d = &res["data"];
+    let url = d["url"].as_str().or_else(|| res["url"].as_str()).unwrap_or("");
+    if url.starts_with("http") {
+        Some(json!({
+            "ok": true, "url": url,
+            "type": d["type"].as_str().unwrap_or(quality),
+            "sourceName": "自定义音源",
+        }))
+    } else {
+        None
+    }
+}
+
+/// 换源重试：findMusic 搜其他平台同曲（SDK 按相似度排序），逐源尝试用户音源。
+/// 成功时返回换源后的 url 与匹配到的歌曲信息（UI 据此更新队列元数据/歌词/封面）。
+async fn toggle_source(song: &Value, quality: &str, origin: &str, prev_err: &Value) -> Option<Value> {
+    let engine = engine().ok()?;
+    let args = json!({
+        "name": song.get("name").cloned().unwrap_or(json!("")),
+        "singer": song.get("singer").cloned().unwrap_or(json!("")),
+        "albumName": song.get("albumName").cloned().unwrap_or(json!("")),
+        "interval": song.get("interval").cloned().unwrap_or(json!("")),
+        "source": origin,
+    });
+    let candidates = match engine.builtin("findMusic", args).await {
+        Ok(v) => v.as_array().cloned().unwrap_or_default(),
+        Err(_) => return None,
+    };
+    let mut tried = vec![origin.to_string()];
+    for c in candidates {
+        let csrc = qs(&c, "source", "");
+        if csrc.is_empty() || tried.contains(&csrc) { continue; }
+        tried.push(csrc.clone());
+        // 音质校验（对齐 getOnlineOtherSourceMusicUrl）：候选不带音质信息时仍尝试
+        let types = c.get("types").and_then(Value::as_array);
+        if let Some(ts) = types {
+            let has = ts.iter().any(|t| t.get("type").and_then(Value::as_str).unwrap_or("") == quality);
+            if !ts.is_empty() && !has { continue; }
+        }
+        let st = store().ok()?;
+        if st.enabled_script_for(&csrc).is_none() { continue; }
+        if let Some(mut r) = user_url(&csrc, &c, quality).await {
+            r["sourceName"] = json!(format!("{}(换源)", csrc));
+            r["songInfo"] = c;
+            return Some(r);
+        }
+    }
+    // 全部候选失败：在原错误上补充说明（无任何候选时不附加）
+    let tried_n = tried.len() - 1;
+    if tried_n == 0 { return None; }
+    let mut e = prev_err.clone();
+    let msg = e.get("error").and_then(Value::as_str).unwrap_or("未找到可用播放链接").to_string();
+    e["error"] = json!(format!("{msg}；已自动换源尝试 {tried_n} 个平台仍未成功"));
+    Some(e)
 }
 
 async fn sdk_url(song: &Value, quality: &str) -> Value {

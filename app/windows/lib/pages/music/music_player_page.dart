@@ -25,6 +25,8 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
     super.initState();
     // 监听曲目变化 → 加载封面（音质交给 currentQuality 广播）
     _p.currentIndex.addListener(_onTrackChanged);
+    // 自动换源更新队列歌曲信息后同样刷新封面（revision 广播）
+    _p.revision.addListener(_onTrackChanged);
     _onTrackChanged();
   }
 
@@ -43,6 +45,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
   @override
   void dispose() {
     _p.currentIndex.removeListener(_onTrackChanged);
+    _p.revision.removeListener(_onTrackChanged);
     _searchCtrl.dispose();
     super.dispose();
   }

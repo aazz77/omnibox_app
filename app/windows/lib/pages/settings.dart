@@ -94,15 +94,6 @@ class SettingsPage extends StatelessWidget {
             onChanged: (v) => AppSettings.i.setVlcHwdec(v),
           ),
         ),
-        ValueListenableBuilder<bool>(
-          valueListenable: AppSettings.i.showBuiltinIptv,
-          builder: (context, show, _) => SwitchListTile(
-            title: const Text('显示内置央视频源'),
-            subtitle: const Text('在 iptv 页显示内置「央视频」源（只读，不可编辑删除）；关闭后不再显示'),
-            value: show,
-            onChanged: (v) => AppSettings.i.setShowBuiltinIptv(v),
-          ),
-        ),
         const Divider(height: 32),
 
         // ===== 音乐音质（对齐 lx-server preferredQuality + 智能降级）=====
@@ -130,6 +121,17 @@ class SettingsPage extends StatelessWidget {
           '这是「偏好音质」：实际播放会从该档位开始，按歌曲支持的最高音质向下自动降级。'
           '正在播放的歌曲也会按新偏好重新加载；播放页底部可见当前实际音质。',
           style: TextStyle(fontSize: 12, color: Colors.grey),
+        ),
+        // ===== 自动换源（对齐 lx-music-desktop）=====
+        ValueListenableBuilder<bool>(
+          valueListenable: AppSettings.i.musicAutoSwitchSource,
+          builder: (context, on, _) => SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('播放失败自动换源'),
+            subtitle: const Text('当前音源取不到播放链接时，自动在其他平台搜索同名歌曲并尝试播放（成功后按新平台加载歌词/封面）'),
+            value: on,
+            onChanged: (v) => AppSettings.i.setMusicAutoSwitchSource(v),
+          ),
         ),
         const Divider(height: 32),
 
