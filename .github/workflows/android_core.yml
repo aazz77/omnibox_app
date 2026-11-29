@@ -1,0 +1,69 @@
+name: Build Android Core
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+
+  build-android:
+    name: android-aarch64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27c
+          add-to-path: true
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+          key: android-arm64
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Workaround NDK r23+ missing libgcc
+        shell: bash
+        run: |
+          NDK_HOME="${{ steps.ndk.outputs.ndk-path }}"
+          find "${NDK_HOME}" -name "libunwind.a" -print | while read -r f; do
+            dir=$(dirname "$f")
+            echo "INPUT(-lunwind)" > "${dir}/libgcc.a"
+            echo "Patched: ${dir}/libgcc.a"
+          done
+
+      # Android kernel is Linux: tproxy/redir inbounds compile on
+      # aarch64-linux-android (run via iptables TPROXY, e.g. with root).
+      - name: Build release (aarch64-android)
+        working-directory: core
+        run: cargo ndk --target aarch64-linux-android --platform 26 build --release --locked
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+          # 安卓端优先体积：opt-level=s（Windows 构建不受影响）
+          CARGO_PROFILE_RELEASE_OPT_LEVEL: s
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: core-latest
+          prerelease: true
+          overwrite_files: true
+          files: core/target/aarch64-linux-android/release/libomnibox_core.so
