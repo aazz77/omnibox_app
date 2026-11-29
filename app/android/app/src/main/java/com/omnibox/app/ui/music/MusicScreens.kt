@@ -76,14 +76,15 @@ private sealed class MusicRoute { object Home : MusicRoute(); data class List(va
 fun MusicScreen() {
     var route by remember { mutableStateOf<MusicRoute>(MusicRoute.Home) }
     var listQuery by remember { mutableStateOf("") }
+    var listSource by remember { mutableStateOf("kw") }
 
     when (val r = route) {
         MusicRoute.Home -> MusicHome(
             onBoard = { route = MusicRoute.List(it) },
-            onSearch = { listQuery = it; route = MusicRoute.List(null) }
+            onSearch = { q, src -> listQuery = q; listSource = src; route = MusicRoute.List(null) }
         )
         is MusicRoute.List -> MusicList(
-            board = r.board, initialQuery = listQuery,
+            board = r.board, initialQuery = listQuery, initialSource = listSource,
             onBack = { route = MusicRoute.Home },
             onPlay = { route = MusicRoute.Player },
             onMv = { route = MusicRoute.Mv(it) }
@@ -100,7 +101,7 @@ fun MusicScreen() {
 }
 
 @Composable
-private fun MusicHome(onBoard: (MusicBoard) -> Unit, onSearch: (String) -> Unit) {
+private fun MusicHome(onBoard: (MusicBoard) -> Unit, onSearch: (String, String) -> Unit) {
     var platform by remember { mutableStateOf("kw") }
     var boards by remember { mutableStateOf<List<MusicBoard>>(emptyList()) }
     var hot by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -128,7 +129,7 @@ private fun MusicHome(onBoard: (MusicBoard) -> Unit, onSearch: (String) -> Unit)
             OutlinedTextField(value = query, onValueChange = { query = it }, placeholder = { Text("搜索歌曲、歌手、专辑") },
                 modifier = Modifier.weight(1f), singleLine = true)
             Spacer(Modifier.width(8.dp))
-            Button(onClick = { if (query.isNotBlank()) onSearch(query.trim()) }) { Text("搜索") }
+            Button(onClick = { if (query.isNotBlank()) onSearch(query.trim(), platform) }) { Text("搜索") }
         }
         if (hot.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
@@ -136,7 +137,7 @@ private fun MusicHome(onBoard: (MusicBoard) -> Unit, onSearch: (String) -> Unit)
                 Text("热搜:", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.width(4.dp))
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    hot.take(10).forEach { h -> FilterChip(selected = false, onClick = { query = h; onSearch(h) }, label = { Text(h, style = MaterialTheme.typography.bodySmall) }) }
+                    hot.take(10).forEach { h -> FilterChip(selected = false, onClick = { query = h; onSearch(h, platform) }, label = { Text(h, style = MaterialTheme.typography.bodySmall) }) }
                 }
             }
         }
@@ -167,18 +168,21 @@ private fun MusicHome(onBoard: (MusicBoard) -> Unit, onSearch: (String) -> Unit)
 }
 
 @Composable
-private fun MusicList(board: MusicBoard?, initialQuery: String, onBack: () -> Unit, onPlay: () -> Unit, onMv: (MusicSong) -> Unit) {
+private fun MusicList(board: MusicBoard?, initialQuery: String, initialSource: String, onBack: () -> Unit, onPlay: () -> Unit, onMv: (MusicSong) -> Unit) {
     var songs by remember { mutableStateOf<List<MusicSong>>(emptyList()) }
     var page by remember { mutableStateOf(1) }
     var hasMore by remember { mutableStateOf(true) }
     var loading by remember { mutableStateOf(true) }
+    var source by remember { mutableStateOf(initialSource) }
+    // 封面懒加载缓存（kw/kg 搜索与榜单结果 SDK 不带 img，需逐首调 pic 接口兜底）
+    val picCache = remember { mutableMapOf<String, String>() }
     val scope = rememberCoroutineScope()
     val title = board?.name ?: "搜索: $initialQuery"
 
     fun load(p: Int) = scope.launch {
         loading = true
         val r = if (board != null) Api.call("music_board_list", mapOf("source" to board.source, "bangid" to board.bangid, "page" to p))
-                else Api.call("music_search", mapOf("source" to "kw", "keyword" to initialQuery, "page" to p, "limit" to 30))
+                else Api.call("music_search", mapOf("source" to source, "keyword" to initialQuery, "page" to p, "limit" to 30))
         val list = r.optJSONArray("list")?.let { arr -> (0 until arr.length()).map { MusicSong.from(arr.getJSONObject(it)) } } ?: emptyList()
         songs = if (p == 1) list else songs + list
         page = p; hasMore = list.isNotEmpty(); loading = false
@@ -190,10 +194,20 @@ private fun MusicList(board: MusicBoard?, initialQuery: String, onBack: () -> Un
             IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, "返回") }
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        // 搜索模式：平台切换（榜单模式跟随榜单所属平台，不显示）
+        if (board == null) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                PLATFORMS.forEach { p ->
+                    SegmentedButton(selected = source == p.key, onClick = {
+                        if (source != p.key) { source = p.key; songs = emptyList(); hasMore = true; load(1) }
+                    }, shape = androidx.compose.ui.graphics.RectangleShape) { Text(p.label) }
+                }
+            }
+        }
         if (loading && songs.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         else LazyColumn(Modifier.fillMaxSize()) {
             itemsIndexed(songs) { i, song ->
-                ListItem(song = song, index = i,
+                ListItem(song = song, index = i, picCache = picCache,
                     onClick = {
                         MusicPlayerRepository.playSongs(songs, i)
                         startMusicService(song.name, song.singer)
@@ -207,9 +221,19 @@ private fun MusicList(board: MusicBoard?, initialQuery: String, onBack: () -> Un
 }
 
 @Composable
-private fun ListItem(song: MusicSong, index: Int, onClick: () -> Unit, onMv: (() -> Unit)?) {
+private fun ListItem(song: MusicSong, index: Int, picCache: MutableMap<String, String>, onClick: () -> Unit, onMv: (() -> Unit)?) {
+    var pic by remember(song.uid) { mutableStateOf(song.picUrl.takeIf { it.startsWith("http") } ?: picCache[song.uid].orEmpty()) }
+    LaunchedEffect(song.uid) {
+        if (pic.isEmpty()) {
+            runCatching {
+                val r = Api.call("music_pic", mapOf("songInfo" to song.toInfo()))
+                val u = r.optString("url")
+                if (u.startsWith("http")) { picCache[song.uid] = u; pic = u }
+            }
+        }
+    }
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (song.picUrl.startsWith("http")) ObImage(song.picUrl, Modifier.width(44.dp).height(44.dp))
+        if (pic.isNotEmpty()) ObImage(pic, Modifier.width(44.dp).height(44.dp))
         else Box(Modifier.width(44.dp).height(44.dp).background(Color(0xFFE8E8F0)), contentAlignment = Alignment.Center) { Text("${index + 1}") }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

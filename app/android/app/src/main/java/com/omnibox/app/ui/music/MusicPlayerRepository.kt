@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-data class QueueTrack(val song: MusicSong, var quality: String, var url: String? = null)
+data class QueueTrack(var song: MusicSong, var quality: String, var url: String? = null)
 
 enum class PlayMode { LIST, SHUFFLE, ONE }
 
@@ -123,10 +123,25 @@ object MusicPlayerRepository {
         _quality.value = track.quality
         try {
             if (track.url == null) {
-                val r = Api.call("music_url", mapOf("songInfo" to track.song.toInfo(), "quality" to track.quality))
+                val r = Api.call("music_url", mapOf(
+                    "songInfo" to track.song.toInfo(),
+                    "quality" to track.quality,
+                    "allowToggleSource" to AppSettings.musicAutoSwitchSource.value))
                 val url = r.optString("url")
-                if (r.optBoolean("ok") && url.isNotEmpty()) track.url = url
-                else throw Exception(r.optString("error", "未找到播放链接，请先导入并启用音源"))
+                if (r.optBoolean("ok") && url.isNotEmpty()) {
+                    track.url = url
+                    // 自动换源成功：songInfo 为新平台的同曲，替换后按新平台加载歌词/封面
+                    r.optJSONObject("songInfo")?.let { si ->
+                        val ns = MusicSong.from(si)
+                        if (ns.uid != track.song.uid) {
+                            track.song = ns
+                            track.quality = AppSettings.bestQuality(ns.types, AppSettings.preferredQuality.value)
+                            _quality.value = track.quality
+                            _currentSong.value = track.song
+                            _revision.value++
+                        }
+                    }
+                } else throw Exception(r.optString("error", "未找到播放链接，请先导入并启用音源"))
             }
             if (gen != generation) return
             track.url?.let { url ->

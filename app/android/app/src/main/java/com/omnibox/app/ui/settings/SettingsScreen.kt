@@ -43,6 +43,11 @@ fun SettingsScreen() {
         val quality by AppSettings.preferredQuality.collectAsStateWithLifecycle()
         RadioGroup(AppSettings.musicQualityOptions, quality) { AppSettings.setPreferredQuality(it) }
         Text("说明：这是偏好档位，播放时会按歌曲实际支持的音质智能降级", style = MaterialTheme.typography.bodySmall)
+        // 自动换源（对齐 lx-music-desktop）
+        val autoSwitch by AppSettings.musicAutoSwitchSource.collectAsStateWithLifecycle()
+        SwitchRow("播放失败自动换源", autoSwitch) { AppSettings.setMusicAutoSwitchSource(it) }
+        Text("当前音源取不到播放链接时，自动在其他平台搜索同名歌曲并尝试播放（成功后按新平台加载歌词/封面）",
+            style = MaterialTheme.typography.bodySmall)
 
         Divider(Modifier.padding(vertical = 16.dp))
         SectionTitle("直播画质")

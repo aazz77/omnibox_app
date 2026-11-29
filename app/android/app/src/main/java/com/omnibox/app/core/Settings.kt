@@ -91,6 +91,8 @@ object AppSettings {
 
     private val _preferredQuality = MutableStateFlow("320k")
     val preferredQuality: StateFlow<String> = _preferredQuality
+    private val _musicAutoSwitchSource = MutableStateFlow(true)
+    val musicAutoSwitchSource: StateFlow<Boolean> = _musicAutoSwitchSource
     private val _danmu = MutableStateFlow(DanmuConfig())
     val danmu: StateFlow<DanmuConfig> = _danmu
     private val _liveQuality = MutableStateFlow("highest")
@@ -109,6 +111,7 @@ object AppSettings {
         runCatching {
             val j = JSONObject(file.readText())
             _preferredQuality.value = optStr(j, "preferredQuality", "320k").ifEmpty { "320k" }
+            _musicAutoSwitchSource.value = optBool(j, "musicAutoSwitchSource", true)
             _danmu.value = DanmuConfig.from(j.optJSONObject("danmu"))
             _liveQuality.value = optStr(j, "liveQuality", "highest").ifEmpty { "highest" }
             _liveDanmu.value = LiveDanmuConfig.from(j.optJSONObject("liveDanmu"))
@@ -119,6 +122,7 @@ object AppSettings {
         runCatching {
             val j = JSONObject().apply {
                 put("preferredQuality", _preferredQuality.value)
+                put("musicAutoSwitchSource", _musicAutoSwitchSource.value)
                 put("danmu", _danmu.value.toJson())
                 put("liveQuality", _liveQuality.value)
                 put("liveDanmu", _liveDanmu.value.toJson())
@@ -128,6 +132,7 @@ object AppSettings {
     }
 
     fun setPreferredQuality(v: String) { if (v in musicQualityOptions.map { it.value }) { _preferredQuality.value = v; save() } }
+    fun setMusicAutoSwitchSource(v: Boolean) { _musicAutoSwitchSource.value = v; save() }
     fun setDanmu(v: DanmuConfig) { _danmu.value = v; save() }
     fun setLiveQuality(v: String) { if (v in listOf("highest", "720p", "lowest")) { _liveQuality.value = v; save() } }
     fun setLiveDanmu(v: LiveDanmuConfig) { _liveDanmu.value = v; save() }
