@@ -175,8 +175,7 @@ class _MusicListPageState extends State<MusicListPage> {
                       onTap: () => widget.onPlay(song, List.unmodifiable(_songs), i),
                     );
                   },
-                ),
-    );
+                );
   }
 
   @override
